@@ -1,4 +1,4 @@
-"""campus-app HTTP API (FastAPI)."""
+"""Volunteer shifts HTTP API (FastAPI), based on the campus-app template."""
 
 import html
 import logging
@@ -7,6 +7,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -26,8 +27,13 @@ HOSTNAME = socket.gethostname()
 
 
 class ItemIn(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    """A volunteer shift."""
+
+    title: str = Field(min_length=1, max_length=200, examples=["Food bank: sorting donations"])
     description: str = Field(default="", max_length=5000)
+    location: str = Field(default="", max_length=200, examples=["Almaty, Narxoz campus"])
+    starts_at: datetime | None = Field(default=None, examples=["2026-12-20T09:00:00"])
+    volunteers_needed: int = Field(default=1, ge=1, le=1000)
 
 
 class ItemOut(ItemIn):
@@ -45,6 +51,9 @@ def to_out(item: Item) -> ItemOut:
         id=item.id,
         title=item.title,
         description=item.description,
+        location=item.location or "",
+        starts_at=item.starts_at,
+        volunteers_needed=item.volunteers_needed or 1,
         created_at=item.created_at.isoformat(),
         attachment_name=item.attachment_name,
     )
@@ -107,7 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return (
             f"<!doctype html><title>{html.escape(settings.app_name)}</title>"
             f"<h1>{html.escape(settings.app_name)}</h1>"
-            f"<p>Owner: <b>{html.escape(settings.app_owner)}</b></p>"
+            f"<p>Sign up for a volunteer shift. Owner: <b>{html.escape(settings.app_owner)}</b></p>"
             f"<p>Version {html.escape(settings.app_version)} · served by {html.escape(HOSTNAME)}</p>"
         )
 
@@ -151,7 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/items", response_model=ItemOut, status_code=201)
     def create_item(body: ItemIn):
         with db.session() as s:
-            item = Item(title=body.title, description=body.description)
+            item = Item(**body.model_dump())
             s.add(item)
             s.commit()
             app.state.analytics.record("create", item.id)
@@ -172,7 +181,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def update_item(item_id: int, body: ItemIn):
         with db.session() as s:
             item = get_or_404(s, item_id)
-            item.title, item.description = body.title, body.description
+            for field, value in body.model_dump().items():
+                setattr(item, field, value)
             s.commit()
             app.state.analytics.record("update", item.id)
             return to_out(item)
@@ -212,7 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/admin/check-password")
     def password_policy(body: PasswordIn):
-        return check_password(body.password, settings.password_min_length)
+        return check_password(body.password, settings.password_min_length, settings.password_require_symbol)
 
     return app
 
