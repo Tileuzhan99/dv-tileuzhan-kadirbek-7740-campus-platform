@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Startup script of the ops VM (runs on every boot, idempotent).
+set -euo pipefail
+exec > >(logger -t ops-startup) 2>&1
+
+if ! command -v jq >/dev/null; then
+  apt-get update -q
+  apt-get install -y -q curl jq postgresql-client dnsutils
+fi
+
+install -d -m 0755 /opt/ops
+cat > /opt/ops/healthcheck.sh <<'SCRIPT'
+${healthcheck}
+SCRIPT
+chmod 0755 /opt/ops/healthcheck.sh
+
+cat > /opt/ops/run-healthcheck.sh <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+url="$(curl -fs -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/attributes/app-url' || true)"
+[[ -n "$url" ]] || { echo "app-url metadata not set yet, skipping"; exit 0; }
+/opt/ops/healthcheck.sh "$url"
+SCRIPT
+chmod 0755 /opt/ops/run-healthcheck.sh
+
+cat > /etc/systemd/system/ops-healthcheck.service <<'UNIT'
+[Unit]
+Description=Volunteer shifts health check
+[Service]
+Type=oneshot
+ExecStart=/opt/ops/run-healthcheck.sh
+UNIT
+
+cat > /etc/systemd/system/ops-healthcheck.timer <<'UNIT'
+[Unit]
+Description=Run the health check every 5 minutes
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now ops-healthcheck.timer
+echo "ops VM bootstrap done"

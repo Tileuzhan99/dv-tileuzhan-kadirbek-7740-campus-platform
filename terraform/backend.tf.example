@@ -1,0 +1,7 @@
+# Remote state in a GCS bucket (created by ops/bootstrap-gcp.sh, not by this config).
+terraform {
+  backend "gcs" {
+    bucket = "dv-tileuzhan-kadirbek-7740-tfstate"
+    prefix = "platform"
+  }
+}
