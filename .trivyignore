@@ -1,2 +1,7 @@
 # Accepted findings, one ID per line, each with a reason and a review date.
-# (none yet)
+
+# AVD-GCP-0031 "Instance has a public IP": the ops VM is the only machine in the
+# public subnet by design (public/private split, rubric 5.3). Its firewall allows
+# ingress only on tcp/22 from Google IAP (35.235.240.0/20); nothing listens on the
+# internet. GKE nodes and PostgreSQL have no public IPs. Review: 2027-01-31.
+AVD-GCP-0031

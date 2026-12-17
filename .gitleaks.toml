@@ -1,0 +1,8 @@
+# gitleaks config: default rules + documented false positives only.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "ExternalSecret manifests reference Secret Manager secret NAMES (dv-tileuzhan-kadirbek-7740-*), not values"
+regexTarget = "line"
+regexes = ['''remoteRef: \{ key: dv-tileuzhan-kadirbek-7740-[a-z0-9-]+ \}''']
