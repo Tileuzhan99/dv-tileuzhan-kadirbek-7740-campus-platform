@@ -1,0 +1,5 @@
+# Shell scripts and manifests must keep LF endings (they run on Linux)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
