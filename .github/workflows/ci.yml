@@ -104,3 +104,52 @@ jobs:
           for _ in $(seq 30); do curl -fs localhost:8000/healthz && break; sleep 1; done
       - name: weak passwords must fail, strong ones must pass
         run: ops/check-password-policy.sh http://127.0.0.1:8000
+
+  db-roles:
+    # Proves the DB part of the rubric on a real PostgreSQL 18 with passwordcheck:
+    # roles are created by db/init, the schema is created by admin (db/migrate.py),
+    # then app_ro can't INSERT, app_rw can't DROP TABLE and short passwords are refused.
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: shifts
+    steps:
+      - uses: actions/checkout@v4
+      - name: throwaway passwords (this job only)
+        run: |
+          gen() { python3 -c 'import secrets,string; a=string.ascii_letters+string.digits; print("Pg"+"".join(secrets.choice(a) for _ in range(22))+"7")'; }
+          mkdir -p "$RUNNER_TEMP/s"
+          for n in postgres admin app_rw app_ro; do gen > "$RUNNER_TEMP/s/$n"; echo "::add-mask::$(cat "$RUNNER_TEMP/s/$n")"; done
+          chmod 644 "$RUNNER_TEMP"/s/*
+      - name: start PostgreSQL 18 with passwordcheck (min length 15)
+        run: |
+          docker run -d --name pg -p 5432:5432 \
+            -e POSTGRES_DB=shifts -e POSTGRES_PASSWORD_FILE=/s/postgres \
+            -e DB_ADMIN_PASSWORD_FILE=/s/admin -e DB_APP_RW_PASSWORD_FILE=/s/app_rw -e DB_APP_RO_PASSWORD_FILE=/s/app_ro \
+            -v "$RUNNER_TEMP/s:/s:ro" -v "$PWD/db/init:/docker-entrypoint-initdb.d:ro" -v "$PWD/ops:/ops:ro" \
+            postgres:18.1 \
+            -c shared_preload_libraries=passwordcheck -c passwordcheck.min_password_length=15 \
+            -c password_encryption=scram-sha-256
+          for _ in $(seq 60); do docker exec pg pg_isready -U postgres -d shifts -h 127.0.0.1 && break; sleep 1; done
+          docker logs pg 2>&1 | grep -E "01-roles|ERROR" || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: migrate schema as admin
+        env:
+          DB_ADMIN_URL: postgresql+psycopg://admin:${DB_ADMIN_PASSWORD}@127.0.0.1:5432/shifts
+        run: DB_ADMIN_PASSWORD_FILE="$RUNNER_TEMP/s/admin" python -m db.migrate
+      - name: prove least privilege and the DB password policy
+        run: |
+          docker exec -e PGHOST=127.0.0.1 -e PGDATABASE=shifts \
+            -e RW_PW_FILE=/s/app_rw -e RO_PW_FILE=/s/app_ro -e ADMIN_PW_FILE=/s/admin \
+            pg bash /ops/prove-least-privilege.sh
+      - name: backup dump works (upload is tested in the cluster)
+        run: |
+          docker exec -e PGHOST=127.0.0.1 -e PGDATABASE=shifts -e PGUSER=admin -e PGPASSWORD_FILE=/s/admin \
+            pg bash /ops/backup.sh dump /tmp/backups
+          docker exec pg sh -c 'ls -l /tmp/backups && zcat /tmp/backups/*.sql.gz | grep -c "CREATE TABLE"'
