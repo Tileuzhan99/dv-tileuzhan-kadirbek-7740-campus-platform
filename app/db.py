@@ -18,11 +18,13 @@ class Item(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str] = mapped_column(Text, default="")
-    location: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    location: Mapped[str] = mapped_column(String(200), default="", server_default="")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    volunteers_needed: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+    volunteers_needed: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None), server_default=func.now()
+    )
     attachment_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     attachment_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     attachment_type: Mapped[str | None] = mapped_column(String(100), nullable=True)

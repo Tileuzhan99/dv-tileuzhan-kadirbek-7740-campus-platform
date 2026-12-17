@@ -17,6 +17,7 @@ RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build /venv /venv
 COPY app ./app
+COPY db ./db
 RUN mkdir -p /app/data/uploads && chown -R app:app /app/data
 USER app
 EXPOSE 8000
