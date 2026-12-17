@@ -86,3 +86,41 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert s.secret_key == GOOD_KEY
     assert s.db_url == "postgresql+psycopg://app_rw:p%40ss%2Fword@db:5432/campus"
     assert s.db_engine == "postgresql"
+
+
+def test_shift_fields_roundtrip(client):
+    r = client.post(
+        "/api/items",
+        json={
+            "title": "Food bank: sorting",
+            "location": "Almaty",
+            "starts_at": "2026-12-20T09:00:00",
+            "volunteers_needed": 4,
+        },
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert body["location"] == "Almaty"
+    assert body["volunteers_needed"] == 4
+    assert body["starts_at"].startswith("2026-12-20T09:00")
+    r = client.put(f"/api/items/{body['id']}", json={"title": "Food bank", "volunteers_needed": 6})
+    assert r.json()["volunteers_needed"] == 6
+    assert client.post("/api/items", json={"title": "x", "volunteers_needed": 0}).status_code == 422
+
+
+def test_variant_password_policy():
+    # variant: min length 15, symbol NOT required
+    no_symbol = check_password("VolunteerShift2026x", min_length=15, require_symbol=False)
+    assert no_symbol["ok"] is True
+    assert no_symbol["rules"]["has_symbol"] is False
+    assert check_password("VolunteerShift2026x", min_length=15, require_symbol=True)["ok"] is False
+    assert check_password("Short2026Ab", min_length=15, require_symbol=False)["ok"] is False
+
+
+def test_require_symbol_setting(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", GOOD_KEY)
+    monkeypatch.setenv("DB_URL", "sqlite://")
+    monkeypatch.setenv("PASSWORD_REQUIRE_SYMBOL", "no")
+    assert load_settings().password_require_symbol is False
+    monkeypatch.setenv("PASSWORD_REQUIRE_SYMBOL", "yes")
+    assert load_settings().password_require_symbol is True

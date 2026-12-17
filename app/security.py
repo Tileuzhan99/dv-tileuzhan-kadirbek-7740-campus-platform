@@ -8,11 +8,17 @@ COMMON_PASSWORDS = {
     "qwerty", "qwerty123", "admin", "admin123", "letmein", "welcome", "welcome1",
     "iloveyou", "monkey", "dragon", "football", "abc123", "111111", "postgres",
     "mysql", "root", "changeme", "secret", "passw0rd", "p@ssw0rd", "narxoz",
+    "volunteer", "volunteer123", "volunteershifts",
 }
 # fmt: on
 
 
-def check_password(password: str, min_length: int = 12) -> dict:
+def check_password(password: str, min_length: int = 12, require_symbol: bool = True) -> dict:
+    """Check a password against the policy.
+
+    The symbol rule is always reported, but it only counts towards ``ok`` when
+    ``require_symbol`` is true (variant: password_require_symbol).
+    """
     rules = {
         "min_length": len(password) >= min_length,
         "has_upper": any(c.isupper() for c in password),
@@ -21,4 +27,10 @@ def check_password(password: str, min_length: int = 12) -> dict:
         "has_symbol": any(c in string.punctuation for c in password),
         "not_common": password.lower() not in COMMON_PASSWORDS,
     }
-    return {"ok": all(rules.values()), "min_length": min_length, "rules": rules}
+    required = {k: v for k, v in rules.items() if require_symbol or k != "has_symbol"}
+    return {
+        "ok": all(required.values()),
+        "min_length": min_length,
+        "require_symbol": require_symbol,
+        "rules": rules,
+    }
