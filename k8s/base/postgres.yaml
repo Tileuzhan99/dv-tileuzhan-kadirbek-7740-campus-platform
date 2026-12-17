@@ -57,6 +57,7 @@ spec:
             - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
             - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
             - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { cpu: "1", memory: 768Mi }
@@ -69,6 +70,7 @@ spec:
             periodSeconds: 15
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true   # writes only to the PVC and the emptyDirs
             capabilities: { drop: ["ALL"] }
         - name: exporter   # postgres_exporter for Prometheus, connects as read-only app_ro
           image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
@@ -92,6 +94,8 @@ spec:
         - name: init
           configMap: { name: dv-tileuzhan-kadirbek-7740-db-init, defaultMode: 0555 }
         - name: run
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}
   volumeClaimTemplates:
     - metadata:

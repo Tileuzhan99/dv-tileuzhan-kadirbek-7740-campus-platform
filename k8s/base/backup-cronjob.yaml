@@ -43,11 +43,13 @@ spec:
                 - { name: backup, mountPath: /backup }
                 - { name: ops, mountPath: /ops, readOnly: true }
                 - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
               resources:
                 requests: { cpu: 50m, memory: 64Mi }
                 limits: { cpu: 500m, memory: 256Mi }
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 capabilities: { drop: ["ALL"] }
           containers:
             - name: upload   # step 2: upload with the pod's Workload Identity (no keys)
@@ -66,6 +68,7 @@ spec:
                 limits: { cpu: 500m, memory: 512Mi }
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 capabilities: { drop: ["ALL"] }
           volumes:
             - name: backup
