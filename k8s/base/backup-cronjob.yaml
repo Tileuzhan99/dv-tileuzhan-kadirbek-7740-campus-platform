@@ -5,7 +5,7 @@ kind: ServiceAccount
 metadata:
   name: dv-tileuzhan-kadirbek-7740-backup
   annotations:
-    iam.gke.io/gcp-service-account: dv-tileuzhan-kadirbek-7740-backup@GCP_PROJECT_ID.iam.gserviceaccount.com
+    iam.gke.io/gcp-service-account: dv-tileuzhan-kadirbek-7740-bkp@GCP_PROJECT_ID.iam.gserviceaccount.com
 ---
 apiVersion: batch/v1
 kind: CronJob
