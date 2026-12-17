@@ -15,6 +15,7 @@ for v in RW_PW RO_PW ADMIN_PW; do
 done
 fail=0
 
+# shellcheck disable=SC2329  # called through expect_ok / expect_fail
 as() { local user="$1" pw="$2"; shift 2; PGPASSWORD="$pw" psql -v ON_ERROR_STOP=1 -qtA -U "$user" -c "$*"; }
 expect_ok()   { if "$@" >/dev/null 2>&1; then echo "ok   allowed: ${*:4}"; else echo "FAIL should be allowed: ${*:4}"; fail=1; fi; }
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "FAIL should be denied: ${*:4}"; fail=1; else echo "ok   denied:  ${*:4}"; fi; }

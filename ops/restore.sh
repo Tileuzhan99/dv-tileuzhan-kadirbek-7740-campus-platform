@@ -39,10 +39,13 @@ case "$1" in
 esac
 
 log "restoring ${src} into ${PGDATABASE} on ${NAMESPACE}/${DB_POD}"
-# The admin password is read inside the pod from the mounted secret file.
+# The admin password is read inside the pod from the mounted secret file
+# (single quotes on purpose: expanded by the pod's shell, not here).
+# shellcheck disable=SC2016
 if ! gcloud storage cat "${src}" | gunzip | kubectl -n "${NAMESPACE}" exec -i "${DB_POD}" -- \
     sh -c 'PGPASSWORD="$(cat /run/secrets/db/admin-password)" psql -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U admin -d "$0"' "${PGDATABASE}"; then
   log "restore FAILED"; exit 1
 fi
+# shellcheck disable=SC2016
 log "restore ok; rows in items: $(kubectl -n "${NAMESPACE}" exec "${DB_POD}" -- \
   sh -c 'PGPASSWORD="$(cat /run/secrets/db/admin-password)" psql -tA -h 127.0.0.1 -U admin -d "$0" -c "select count(*) from items"' "${PGDATABASE}")"
