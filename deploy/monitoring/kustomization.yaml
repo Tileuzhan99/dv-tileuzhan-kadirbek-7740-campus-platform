@@ -1,0 +1,14 @@
+# kubectl kustomize deploy/monitoring | sed s/GCP_PROJECT_ID/<project>/ | kubectl apply -f -
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - alert-rules.yaml
+  - pod-monitors.yaml
+  - grafana-secrets.yaml
+configMapGenerator:
+  - name: dv-tileuzhan-kadirbek-7740-dashboard
+    namespace: monitoring
+    files: [dashboard.json]
+    options:
+      labels: { grafana_dashboard: "1" }
+      disableNameSuffixHash: true
