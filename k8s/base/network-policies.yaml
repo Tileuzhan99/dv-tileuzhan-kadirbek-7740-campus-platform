@@ -1,0 +1,18 @@
+# GKE Dataplane V2 enforces these. Only listed pods may talk to PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-postgres
+spec:
+  podSelector:
+    matchLabels: { app: dv-tileuzhan-kadirbek-7740-postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: dv-tileuzhan-kadirbek-7740-app } }
+        - podSelector: { matchLabels: { app: dv-tileuzhan-kadirbek-7740-migrate } }
+        - podSelector: { matchLabels: { app: dv-tileuzhan-kadirbek-7740-backup } }
+      ports: [{ port: 5432 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 9187 }]

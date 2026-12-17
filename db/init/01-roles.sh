@@ -46,6 +46,9 @@ GRANT CONNECT ON DATABASE :"db" TO app_rw, app_ro;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO app_rw, app_ro;
 
+-- postgres_exporter connects as app_ro: read-only server statistics
+GRANT pg_monitor TO app_ro;
+
 -- Tables and sequences admin creates later get the right grants automatically.
 ALTER DEFAULT PRIVILEGES FOR ROLE admin IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw;
