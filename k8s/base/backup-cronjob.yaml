@@ -1,0 +1,81 @@
+# Nightly pg_dump to GCS at the variant time (44 2 * * * UTC).
+# Old backups are deleted after 7 days by the bucket lifecycle rule (Terraform).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-backup
+  annotations:
+    iam.gke.io/gcp-service-account: dv-tileuzhan-kadirbek-7740-backup@GCP_PROJECT_ID.iam.gserviceaccount.com
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-backup
+spec:
+  schedule: "44 2 * * *"   # variant backup_cron_utc
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: dv-tileuzhan-kadirbek-7740-backup }
+        spec:
+          serviceAccountName: dv-tileuzhan-kadirbek-7740-backup
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            seccompProfile: { type: RuntimeDefault }
+          initContainers:
+            - name: dump   # step 1: pg_dump (postgres image has the matching client)
+              image: postgres:18.1
+              command: ["bash", "/ops/backup.sh", "dump", "/backup"]
+              env:
+                - { name: PGHOST, value: dv-tileuzhan-kadirbek-7740-postgres }
+                - { name: PGDATABASE, value: shifts }
+                - { name: PGUSER, value: admin }
+                - { name: PGPASSWORD_FILE, value: /run/secrets/db/admin-password }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: ops, mountPath: /ops, readOnly: true }
+                - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { cpu: 500m, memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
+          containers:
+            - name: upload   # step 2: upload with the pod's Workload Identity (no keys)
+              image: google/cloud-sdk:529.0.0-slim
+              command: ["bash", "/ops/backup.sh", "upload", "/backup"]
+              env:
+                - { name: BACKUP_BUCKET, value: gs://dv-tileuzhan-kadirbek-7740-backups }
+                - { name: HOME, value: /tmp }
+                - { name: CLOUDSDK_CONFIG, value: /tmp/gcloud }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: ops, mountPath: /ops, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
+          volumes:
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: ops
+              configMap: { name: dv-tileuzhan-kadirbek-7740-ops-scripts }
+            - name: secrets
+              secret:
+                secretName: dv-tileuzhan-kadirbek-7740-db-secrets
+                defaultMode: 0444
+                items: [{ key: admin-password, path: admin-password }]

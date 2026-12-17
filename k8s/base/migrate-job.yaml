@@ -1,0 +1,40 @@
+# Creates/updates tables as the admin role before the app rolls out (CD runs it
+# first). The app's app_rw role has no CREATE privilege.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-migrate
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: { app: dv-tileuzhan-kadirbek-7740-migrate }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: volunteer-shifts
+          command: ["python", "-m", "db.migrate"]
+          env:
+            - { name: DB_ADMIN_URL, value: "postgresql+psycopg://admin:${DB_ADMIN_PASSWORD}@dv-tileuzhan-kadirbek-7740-postgres:5432/shifts" }
+            - { name: DB_ADMIN_PASSWORD_FILE, value: /run/secrets/db/admin-password }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: secrets
+          secret:
+            secretName: dv-tileuzhan-kadirbek-7740-db-secrets
+            items: [{ key: admin-password, path: admin-password }]

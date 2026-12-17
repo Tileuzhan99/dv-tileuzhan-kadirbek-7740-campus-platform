@@ -1,0 +1,103 @@
+# Self-hosted PostgreSQL 18 (no managed DB). ClusterIP only: never reachable
+# from the internet; a NetworkPolicy allows only the app, the migrate job,
+# the backup job and Prometheus.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-postgres
+  labels: { app: dv-tileuzhan-kadirbek-7740-postgres }
+spec:
+  selector: { app: dv-tileuzhan-kadirbek-7740-postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+    - { name: metrics, port: 9187, targetPort: metrics }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-postgres
+spec:
+  serviceName: dv-tileuzhan-kadirbek-7740-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: dv-tileuzhan-kadirbek-7740-postgres }
+  template:
+    metadata:
+      labels: { app: dv-tileuzhan-kadirbek-7740-postgres }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9187"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:18.1
+          args:
+            - -c
+            - shared_preload_libraries=passwordcheck
+            - -c
+            - passwordcheck.min_password_length=15   # variant password_min_length
+            - -c
+            - password_encryption=scram-sha-256
+          ports: [{ name: postgres, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: shifts }
+            - { name: POSTGRES_PASSWORD_FILE, value: /run/secrets/db/postgres-password }
+            - { name: DB_ADMIN_PASSWORD_FILE, value: /run/secrets/db/admin-password }
+            - { name: DB_APP_RW_PASSWORD_FILE, value: /run/secrets/db/app-rw-password }
+            - { name: DB_APP_RO_PASSWORD_FILE, value: /run/secrets/db/app-ro-password }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+            - { name: run, mountPath: /var/run/postgresql }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "shifts", "-h", "127.0.0.1"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "shifts", "-h", "127.0.0.1"] }
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+        - name: exporter   # postgres_exporter for Prometheus, connects as read-only app_ro
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+          ports: [{ name: metrics, containerPort: 9187 }]
+          env:
+            - { name: DATA_SOURCE_URI, value: "127.0.0.1:5432/shifts?sslmode=disable" }
+            - { name: DATA_SOURCE_USER, value: app_ro }
+            - { name: DATA_SOURCE_PASS_FILE, value: /run/secrets/db/app-ro-password }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/db, readOnly: true }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: secrets
+          secret: { secretName: dv-tileuzhan-kadirbek-7740-db-secrets, defaultMode: 0440 }
+        - name: init
+          configMap: { name: dv-tileuzhan-kadirbek-7740-db-init, defaultMode: 0555 }
+        - name: run
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard-rwo
+        resources:
+          requests: { storage: 10Gi }
