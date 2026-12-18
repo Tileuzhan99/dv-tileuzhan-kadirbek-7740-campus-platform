@@ -1,0 +1,42 @@
+# Base manifests. Every name starts with the variant prefix dv-tileuzhan-kadirbek-7740.
+# Render with: ops/render.sh (fills in the AWS account id and the image tag)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dv-tileuzhan-kadirbek-7740
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: dv-tileuzhan-kadirbek-7740
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - external-secrets.yaml
+  - app.yaml
+  - hpa.yaml
+  - ingress.yaml
+  - postgres.yaml
+  - migrate-job.yaml
+  - backup-cronjob.yaml
+  - network-policies.yaml
+configMapGenerator:
+  - name: dv-tileuzhan-kadirbek-7740-app-config
+    literals:
+      - APP_NAME=Volunteer shifts
+      - APP_OWNER=Tileuzhan Kadirbek
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - PASSWORD_MIN_LENGTH=15        # variant
+      - PASSWORD_REQUIRE_SYMBOL=no    # variant
+      - STORAGE_BACKEND=s3
+      - AWS_DEFAULT_REGION=us-east-1
+      - BUCKET=dv-tileuzhan-kadirbek-7740-uploads
+      - DB_URL=postgresql+psycopg://app_rw:${DB_PASSWORD}@dv-tileuzhan-kadirbek-7740-postgres:5432/shifts
+  - name: dv-tileuzhan-kadirbek-7740-db-init
+    files:
+      - 01-roles.sh=../../db/init/01-roles.sh
+  - name: dv-tileuzhan-kadirbek-7740-ops-scripts
+    files:
+      - backup.sh=../../ops/backup.sh
+images:
+  - name: volunteer-shifts
+    newName: AWS_ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/dv-tileuzhan-kadirbek-7740/volunteer-shifts
+    newTag: IMAGE_TAG

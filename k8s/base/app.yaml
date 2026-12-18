@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-app
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-app
+  labels: { app: dv-tileuzhan-kadirbek-7740-app }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels: { app: dv-tileuzhan-kadirbek-7740-app }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # zero-downtime rollout
+  template:
+    metadata:
+      labels: { app: dv-tileuzhan-kadirbek-7740-app }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: dv-tileuzhan-kadirbek-7740-app
+      imagePullSecrets: [{ name: dv-tileuzhan-kadirbek-7740-ecr }]
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:   # one replica per node, so a node failure keeps the app up
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: dv-tileuzhan-kadirbek-7740-app }
+      containers:
+        - name: app
+          image: volunteer-shifts
+          ports: [{ name: http, containerPort: 8000 }]
+          envFrom:
+            - configMapRef: { name: dv-tileuzhan-kadirbek-7740-app-config }
+          env:
+            - { name: SECRET_KEY_FILE, value: /run/secrets/app/secret-key }
+            - { name: DB_PASSWORD_FILE, value: /run/secrets/app/db-password }
+            - { name: APP_VERSION, value: IMAGE_TAG }
+            - { name: GIT_SHA, value: GIT_SHA_VALUE }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/app, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 100m, memory: 160Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:   # let the ingress drop the pod before it stops (no failed requests)
+              exec: { command: ["python", "-c", "import time; time.sleep(5)"] }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: secrets
+          secret: { secretName: dv-tileuzhan-kadirbek-7740-app-secrets }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-app
+  labels: { app: dv-tileuzhan-kadirbek-7740-app }
+spec:
+  selector: { app: dv-tileuzhan-kadirbek-7740-app }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-app
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: dv-tileuzhan-kadirbek-7740-app }
