@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# k3s server bootstrap (cloud-init user data). Runs once, on first boot.
+set -euo pipefail
+exec > >(tee /var/log/${prefix}-bootstrap.log | logger -t bootstrap) 2>&1
+
+# --- NAT instance for the private subnet (no paid NAT gateway) ---
+cat > /etc/sysctl.d/90-nat.conf <<'SYSCTL'
+net.ipv4.ip_forward = 1
+SYSCTL
+sysctl --system
+IFACE="$(ip route show default | awk '{print $5; exit}')"
+cat > /etc/systemd/system/${prefix}-nat.service <<UNIT
+[Unit]
+Description=NAT for ${vpc_cidr} through $IFACE
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/iptables -t nat -C POSTROUTING -s ${vpc_cidr} -o $IFACE -j MASQUERADE || /usr/sbin/iptables -t nat -A POSTROUTING -s ${vpc_cidr} -o $IFACE -j MASQUERADE
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now ${prefix}-nat.service
+
+# --- tools ---
+apt-get update -q
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl jq unzip postgresql-client
+if ! command -v aws >/dev/null; then
+  curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+  unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install
+fi
+
+# --- k3s server (Traefik + ServiceLB built in) ---
+TOKEN="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
+PRIVATE_IP="$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)"
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" K3S_TOKEN="${k3s_token}" sh -s - server \
+  --node-name ${prefix}-server \
+  --node-label ${prefix}/tier=public \
+  --node-ip "$PRIVATE_IP" \
+  --tls-san "${public_ip}" \
+  --write-kubeconfig-mode 0600 \
+  --secrets-encryption
+
+# --- health check every 5 minutes (systemd timer, results in journald) ---
+install -d -m 0755 /opt/ops
+cat > /opt/ops/healthcheck.sh <<'SCRIPT'
+${healthcheck}
+SCRIPT
+chmod 0755 /opt/ops/healthcheck.sh
+cat > /etc/systemd/system/${prefix}-healthcheck.service <<UNIT
+[Unit]
+Description=Volunteer shifts health check
+[Service]
+Type=oneshot
+Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+ExecStart=/opt/ops/healthcheck.sh http://$PRIVATE_IP
+UNIT
+cat > /etc/systemd/system/${prefix}-healthcheck.timer <<UNIT
+[Unit]
+Description=Run the health check every 5 minutes
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now ${prefix}-healthcheck.timer
+echo "server bootstrap done"

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# PostgreSQL backup to Google Cloud Storage.
+# PostgreSQL backup to Amazon S3.
 #
 # Usage:
-#   ops/backup.sh            dump + upload (needs pg_dump and gcloud)
+#   ops/backup.sh            dump + upload (needs pg_dump and aws)
 #   ops/backup.sh dump DIR   only dump into DIR   (step 1 in the CronJob, postgres image)
-#   ops/backup.sh upload DIR only upload DIR/*   (step 2 in the CronJob, cloud-sdk image)
+#   ops/backup.sh upload DIR only upload DIR/*   (step 2 in the CronJob, aws-cli image)
 #
 # Environment:
 #   PGHOST PGPORT PGDATABASE PGUSER    connection (libpq variables)
 #   PGPASSWORD or PGPASSWORD_FILE      password (file = mounted Kubernetes Secret)
-#   BACKUP_BUCKET                      e.g. gs://dv-tileuzhan-kadirbek-7740-backups
+#   BACKUP_BUCKET                      e.g. s3://dv-tileuzhan-kadirbek-7740-backups
+# AWS credentials come from the instance role (LabInstanceProfile) via IMDSv2: no keys.
 # Schedule: variant backup_cron_utc = "44 2 * * *"; retention 7 days is a
 # lifecycle rule on the bucket (Terraform), not in this script.
 # Exit codes: 0 ok, 1 dump/upload failed, 2 usage error
@@ -44,14 +45,14 @@ do_dump() {
 
 do_upload() {
   local dir="$1"
-  : "${BACKUP_BUCKET:?BACKUP_BUCKET must be set, e.g. gs://bucket}"
-  command -v gcloud >/dev/null || { log "gcloud not found"; exit 1; }
+  : "${BACKUP_BUCKET:?BACKUP_BUCKET must be set, e.g. s3://bucket}"
+  command -v aws >/dev/null || { log "aws cli not found"; exit 1; }
   shopt -s nullglob
   local files=("${dir}"/*.sql.gz)
   (( ${#files[@]} > 0 )) || { log "nothing to upload in ${dir}"; exit 1; }
   for f in "${files[@]}"; do
     log "uploading $(basename "$f") -> ${BACKUP_BUCKET}/postgres/"
-    gcloud storage cp --no-user-output-enabled "$f" "${BACKUP_BUCKET}/postgres/" || { log "upload failed"; exit 1; }
+    aws s3 cp --only-show-errors "$f" "${BACKUP_BUCKET}/postgres/" || { log "upload failed"; exit 1; }
   done
   log "upload ok"
 }

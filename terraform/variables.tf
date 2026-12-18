@@ -1,60 +1,50 @@
-variable "project_id" {
-  description = "GCP project id (e.g. dv-tileuzhan-kadirbek-7740-final)"
-  type        = string
-}
-
 variable "prefix" {
   description = "Variant resource prefix: the start of every resource name"
   type        = string
   default     = "dv-tileuzhan-kadirbek-7740"
-  validation {
-    condition     = length(var.prefix) <= 26
-    error_message = "Service account ids are prefix + 4 chars and must fit in 30."
-  }
 }
 
 variable "region" {
-  description = "Region; us-central1 has the Always Free e2-micro and 5 GB of Cloud Storage"
+  description = "AWS Academy Learner Lab region"
   type        = string
-  default     = "us-central1"
-}
-
-variable "zone" {
-  description = "Zone of the zonal GKE cluster (one zonal cluster's management fee is free)"
-  type        = string
-  default     = "us-central1-a"
+  default     = "us-east-1"
 }
 
 variable "vpc_cidr" {
-  description = "Variant VPC CIDR; every subnet and secondary range is carved out of it"
+  description = "Variant VPC CIDR; both subnets are carved out of it"
   type        = string
   default     = "10.185.0.0/16"
 }
 
-variable "github_repository" {
-  description = "owner/name of the GitHub repo allowed to deploy through Workload Identity Federation"
+variable "admin_cidr" {
+  description = "Your public IP as x.x.x.x/32 (curl ifconfig.me): the only source for SSH (22) and the Kubernetes API (6443)"
   type        = string
-  default     = "Tileuzhan99/dv-tileuzhan-kadirbek-7740-campus-platform"
-}
-
-variable "node_machine_type" {
-  description = "GKE node type; e2-medium (2 vCPU burst, 4 GB) fits app + PostgreSQL + monitoring on 2 nodes"
-  type        = string
-  default     = "e2-medium"
-}
-
-variable "node_count" {
-  description = "GKE nodes (variant managed-k8s-if-credits: at least 2)"
-  type        = number
-  default     = 2
   validation {
-    condition     = var.node_count >= 2
-    error_message = "The variant needs a cluster with at least 2 nodes."
+    condition     = can(cidrhost(var.admin_cidr, 0)) && var.admin_cidr != "0.0.0.0/0"
+    error_message = "admin_cidr must be a real CIDR such as 203.0.113.7/32, never 0.0.0.0/0."
   }
 }
 
-variable "master_authorized_cidrs" {
-  description = "CIDRs allowed to reach the Kubernetes API (your IP /32). GitHub-hosted runners have changing IPs, see ADR 0003."
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
+variable "instance_type" {
+  description = "EC2 type of both k3s nodes (t3.medium: 2 vCPU, 4 GB)"
+  type        = string
+  default     = "t3.medium"
+}
+
+variable "k3s_version" {
+  description = "Pinned k3s release"
+  type        = string
+  default     = "v1.33.6+k3s1"
+}
+
+variable "instance_profile" {
+  description = "Learner Lab can't create IAM roles: use the provided LabInstanceProfile (LabRole)"
+  type        = string
+  default     = "LabInstanceProfile"
+}
+
+variable "key_name" {
+  description = "EC2 key pair for emergency SSH (Learner Lab provides vockey)"
+  type        = string
+  default     = "vockey"
 }

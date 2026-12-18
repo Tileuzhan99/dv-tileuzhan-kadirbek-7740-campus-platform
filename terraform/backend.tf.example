@@ -1,7 +1,10 @@
-# Remote state in a GCS bucket (created by ops/bootstrap-gcp.sh, not by this config).
+# Remote state in S3 (bucket created by ops/bootstrap-aws.sh, not by this config).
 terraform {
-  backend "gcs" {
-    bucket = "dv-tileuzhan-kadirbek-7740-tfstate"
-    prefix = "platform"
+  backend "s3" {
+    bucket       = "dv-tileuzhan-kadirbek-7740-tfstate"
+    key          = "platform/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
   }
 }
