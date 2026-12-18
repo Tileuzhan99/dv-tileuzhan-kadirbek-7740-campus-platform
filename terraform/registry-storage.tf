@@ -19,18 +19,29 @@ resource "aws_ecr_lifecycle_policy" "app" {
 }
 
 # --- buckets: private, encrypted ---
-resource "aws_s3_bucket" "backups" {
-  bucket        = "${var.prefix}-backups"
-  force_destroy = true
+# Learner Lab's service control policy denies s3:GetBucketObjectLockConfiguration,
+# which the aws_s3_bucket resource always reads, so the bucket itself is created
+# and deleted with the aws cli (ADR 0005). Everything else about the buckets
+# (public access block, encryption, lifecycle) is normal Terraform below.
+resource "terraform_data" "bucket" {
+  for_each = toset(["backups", "uploads"])
+  input    = "${var.prefix}-${each.key}"
+
+  provisioner "local-exec" {
+    command = "aws s3api head-bucket --bucket ${self.input} || aws s3api create-bucket --bucket ${self.input} --region us-east-1"
+  }
+  provisioner "local-exec" {
+    when    = destroy
+    command = "aws s3 rb s3://${self.input} --force"
+  }
 }
 
-resource "aws_s3_bucket" "uploads" {
-  bucket        = "${var.prefix}-uploads"
-  force_destroy = true
+locals {
+  bucket = { for k, v in terraform_data.bucket : k => v.output }
 }
 
 resource "aws_s3_bucket_public_access_block" "backups" {
-  bucket                  = aws_s3_bucket.backups.id
+  bucket                  = local.bucket["backups"]
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -38,7 +49,7 @@ resource "aws_s3_bucket_public_access_block" "backups" {
 }
 
 resource "aws_s3_bucket_public_access_block" "uploads" {
-  bucket                  = aws_s3_bucket.uploads.id
+  bucket                  = local.bucket["uploads"]
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -46,39 +57,30 @@ resource "aws_s3_bucket_public_access_block" "uploads" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "all" {
-  for_each = { backups = aws_s3_bucket.backups.id, uploads = aws_s3_bucket.uploads.id }
+  for_each = { backups = local.bucket["backups"], uploads = local.bucket["uploads"] }
   bucket   = each.value
   rule {
     apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
   }
 }
 
-resource "aws_s3_bucket_versioning" "all" {
-  for_each = { backups = aws_s3_bucket.backups.id, uploads = aws_s3_bucket.uploads.id }
-  bucket   = each.value
-  versioning_configuration { status = "Enabled" }
-}
-
-# variant backup_retention_days = 7
 resource "aws_s3_bucket_lifecycle_configuration" "backups" {
-  bucket = aws_s3_bucket.backups.id
+  bucket = local.bucket["backups"]
   rule {
     id     = "expire-backups-after-7-days"
     status = "Enabled"
     filter { prefix = "postgres/" }
     expiration { days = 7 }
-    noncurrent_version_expiration { noncurrent_days = 1 }
     abort_incomplete_multipart_upload { days_after_initiation = 1 }
   }
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "uploads" {
-  bucket = aws_s3_bucket.uploads.id
+  bucket = local.bucket["uploads"]
   rule {
-    id     = "old-versions"
+    id     = "incomplete-uploads"
     status = "Enabled"
     filter {}
-    noncurrent_version_expiration { noncurrent_days = 30 }
     abort_incomplete_multipart_upload { days_after_initiation = 1 }
   }
 }
