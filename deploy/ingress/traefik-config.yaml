@@ -17,7 +17,7 @@ spec:
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
-        whenUnsatisfiable: DoNotSchedule
+        whenUnsatisfiable: ScheduleAnyway   # during a drain both may run on one node
         labelSelector:
           matchLabels:
             app.kubernetes.io/name: traefik
