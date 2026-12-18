@@ -22,11 +22,11 @@ output "registry" {
 }
 
 output "backup_bucket" {
-  value = "s3://${aws_s3_bucket.backups.bucket}"
+  value = "s3://${local.bucket["backups"]}"
 }
 
 output "uploads_bucket" {
-  value = aws_s3_bucket.uploads.bucket
+  value = local.bucket["uploads"]
 }
 
 output "ssm_parameters" {

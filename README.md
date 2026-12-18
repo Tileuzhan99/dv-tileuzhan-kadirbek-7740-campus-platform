@@ -81,6 +81,7 @@ ops/install-runner.sh <token>    # GitHub self-hosted runner (Settings → Actio
 * [0002 the k3s server is the NAT for the private subnet](docs/adr/0002-nat-instance.md)
 * [0003 secrets in SSM Parameter Store, delivered by External Secrets](docs/adr/0003-secrets-ssm-external-secrets.md)
 * [0004 nightly pg_dump to S3 with a 7-day lifecycle](docs/adr/0004-backups-pg-dump-s3.md)
+* [0005 S3 buckets are created with the aws cli (Learner Lab policy)](docs/adr/0005-buckets-created-by-aws-cli.md)
 
 ## Cost (us-east-1, on-demand)
 
