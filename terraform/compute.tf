@@ -63,7 +63,8 @@ resource "aws_instance" "server" {
   tags = { Name = "${var.prefix}-k3s-server" }
 
   lifecycle {
-    ignore_changes = [ami] # a newer Ubuntu AMI must not recreate the cluster
+    # a newer Ubuntu AMI or a bootstrap edit must not restart/recreate the control plane
+    ignore_changes = [ami, user_data]
   }
 }
 
