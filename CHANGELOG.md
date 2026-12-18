@@ -6,8 +6,15 @@ All notable changes to this project. Format: [Keep a Changelog](https://keepacha
 ### Added
 - CD: build + Trivy on GitHub, push to ECR and deploy from a self-hosted runner on the k3s server; `main` → `dev`, tags → `production` with approval; rollback by redeploying any image tag (#17)
 - README with architecture, variant table, runbook and cost; ADRs 0001–0004
+- `ops/rotate-db-password.sh`: SSM → External Secrets → `ALTER ROLE` → rolling restart (#23)
 ### Changed
 - Kubernetes add-ons pinned to existing chart versions; Traefik from k3s
+### Fixed (found while deploying and in the drills)
+- S3 buckets created with the aws cli: Learner Lab denies `GetBucketObjectLockConfiguration` (#20, ADR 0005)
+- NAT instance rule never applied (systemd `ExecStart` is not a shell), so the private node could not join (#21)
+- CD runner: no login shell → explicit `KUBECONFIG` and skopeo auth file (#22)
+- health check no longer fails on pods that are terminating during a rollout (#24)
+- drain drill dropped 34/180 requests with one Traefik replica → 2 replicas on different nodes + PDB, 180/180 after the fix (#25)
 
 ## [0.2.0] - 2026-12-18
 ### Added
