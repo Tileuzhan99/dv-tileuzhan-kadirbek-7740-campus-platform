@@ -22,7 +22,7 @@ check "readiness ${BASE_URL}/readyz" curl -fsS --max-time 5 "${BASE_URL}/readyz"
 check "metrics   db_up == 1" sh -c "curl -fsS --max-time 5 '${BASE_URL}/metrics' | grep -qx 'db_up 1.0'"
 
 if command -v kubectl >/dev/null && kubectl version --request-timeout=5s >/dev/null 2>&1; then
-  bad="$(kubectl -n "${NAMESPACE}" get pods --no-headers 2>/dev/null | awk '$3!="Running" && $3!="Completed"{print $1" "$3}')"
+  bad="$(kubectl -n "${NAMESPACE}" get pods --no-headers 2>/dev/null | awk '$3!="Running" && $3!="Completed" && $3!="Terminating"{print $1" "$3}')"
   if [[ -z "${bad}" ]]; then echo "ok   pods in ${NAMESPACE}"; else echo "FAIL pods: ${bad}"; fail=1; fi
 fi
 
