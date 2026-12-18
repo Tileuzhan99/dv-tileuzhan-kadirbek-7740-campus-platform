@@ -1,105 +1,80 @@
 locals {
-  # All ranges are inside the variant CIDR 10.185.0.0/16
-  private_subnet_cidr = cidrsubnet(var.vpc_cidr, 4, 0)     # 10.185.0.0/20   GKE nodes
-  public_subnet_cidr  = cidrsubnet(var.vpc_cidr, 8, 16)    # 10.185.16.0/24  ops VM
-  services_cidr       = cidrsubnet(var.vpc_cidr, 4, 2)     # 10.185.32.0/20  k8s Services
-  pods_cidr           = cidrsubnet(var.vpc_cidr, 2, 1)     # 10.185.64.0/18  k8s Pods
-  master_cidr         = cidrsubnet(var.vpc_cidr, 12, 3200) # 10.185.200.0/28 GKE control plane
-  iap_cidr            = "35.235.240.0/20"                  # Google IAP TCP forwarding
+  public_subnet_cidr  = cidrsubnet(var.vpc_cidr, 8, 1) # 10.185.1.0/24  k3s server, Traefik ingress
+  private_subnet_cidr = cidrsubnet(var.vpc_cidr, 8, 2) # 10.185.2.0/24  k3s agent, PostgreSQL
 }
 
-resource "google_compute_network" "vpc" {
-  name                    = "${var.prefix}-vpc"
-  auto_create_subnetworks = false
-  routing_mode            = "REGIONAL"
-  depends_on              = [google_project_service.apis]
+data "aws_availability_zones" "available" {
+  state = "available"
 }
 
-# Private: GKE nodes have no external IPs; egress only through Cloud NAT.
-resource "google_compute_subnetwork" "private" {
-  name                     = "${var.prefix}-private"
-  network                  = google_compute_network.vpc.id
-  region                   = var.region
-  ip_cidr_range            = local.private_subnet_cidr
-  private_ip_google_access = true
+resource "aws_vpc" "main" {
+  cidr_block           = var.vpc_cidr
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags                 = { Name = "${var.prefix}-vpc" }
+}
 
-  secondary_ip_range {
-    range_name    = "${var.prefix}-pods"
-    ip_cidr_range = local.pods_cidr
+resource "aws_internet_gateway" "igw" {
+  vpc_id = aws_vpc.main.id
+  tags   = { Name = "${var.prefix}-igw" }
+}
+
+resource "aws_subnet" "public" {
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = local.public_subnet_cidr
+  availability_zone       = data.aws_availability_zones.available.names[0]
+  map_public_ip_on_launch = false # only the server gets a public IP (Elastic IP)
+  tags                    = { Name = "${var.prefix}-public" }
+}
+
+resource "aws_subnet" "private" {
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = local.private_subnet_cidr
+  availability_zone = data.aws_availability_zones.available.names[0]
+  tags              = { Name = "${var.prefix}-private" }
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.main.id
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.igw.id
   }
-  secondary_ip_range {
-    range_name    = "${var.prefix}-services"
-    ip_cidr_range = local.services_cidr
-  }
-
-  log_config {
-    aggregation_interval = "INTERVAL_10_MIN"
-    flow_sampling        = 0.1
-    metadata             = "INCLUDE_ALL_METADATA"
-  }
+  tags = { Name = "${var.prefix}-public-rt" }
 }
 
-# Public: the ops VM has an external IP but only IAP may SSH to it.
-resource "google_compute_subnetwork" "public" {
-  name                     = "${var.prefix}-public"
-  network                  = google_compute_network.vpc.id
-  region                   = var.region
-  ip_cidr_range            = local.public_subnet_cidr
-  private_ip_google_access = true
-
-  log_config {
-    aggregation_interval = "INTERVAL_10_MIN"
-    flow_sampling        = 0.1
-    metadata             = "INCLUDE_ALL_METADATA"
+# Private subnet: no route from the internet at all. Outbound traffic (image
+# pulls, AWS APIs) goes through the k3s server acting as a NAT instance, so
+# we don't pay for a NAT gateway (see ADR 0002).
+resource "aws_route_table" "private" {
+  vpc_id = aws_vpc.main.id
+  route {
+    cidr_block           = "0.0.0.0/0"
+    network_interface_id = aws_instance.server.primary_network_interface_id
   }
+  tags = { Name = "${var.prefix}-private-rt" }
 }
 
-resource "google_compute_router" "router" {
-  name    = "${var.prefix}-router"
-  network = google_compute_network.vpc.id
-  region  = var.region
+resource "aws_route_table_association" "public" {
+  subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public.id
 }
 
-resource "google_compute_router_nat" "nat" {
-  name                               = "${var.prefix}-nat"
-  router                             = google_compute_router.router.name
-  region                             = var.region
-  nat_ip_allocate_option             = "AUTO_ONLY"
-  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
-  subnetwork {
-    name                    = google_compute_subnetwork.private.id
-    source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
-  }
-  log_config {
-    enable = true
-    filter = "ERRORS_ONLY"
-  }
+resource "aws_route_table_association" "private" {
+  subnet_id      = aws_subnet.private.id
+  route_table_id = aws_route_table.private.id
 }
 
-# --- Firewall: GCP denies all ingress by default; we only open what is needed ---
-
-resource "google_compute_firewall" "internal" {
-  name          = "${var.prefix}-allow-internal"
-  network       = google_compute_network.vpc.id
-  direction     = "INGRESS"
-  source_ranges = [var.vpc_cidr]
-  allow { protocol = "tcp" }
-  allow { protocol = "udp" }
-  allow { protocol = "icmp" }
+# S3 gateway endpoint: free; backups and uploads never leave the AWS network.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.public.id, aws_route_table.private.id]
+  tags              = { Name = "${var.prefix}-s3-endpoint" }
 }
 
-resource "google_compute_firewall" "iap_ssh" {
-  name          = "${var.prefix}-allow-iap-ssh"
-  network       = google_compute_network.vpc.id
-  direction     = "INGRESS"
-  source_ranges = [local.iap_cidr]
-  target_tags   = ["${var.prefix}-ops"]
-  allow {
-    protocol = "tcp"
-    ports    = ["22"]
-  }
+# Default security group of the VPC: no rules at all.
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.main.id
 }
-
-# The Traefik LoadBalancer Service (80/443) gets its own firewall rule from GKE.
-# Nothing else is open from 0.0.0.0/0: PostgreSQL is a ClusterIP Service on
-# nodes without external IPs, so it can't be reached from the internet.

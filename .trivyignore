@@ -1,7 +1,12 @@
 # Accepted findings, one ID per line, each with a reason and a review date.
+# Review all of them: 2027-01-31.
 
-# AVD-GCP-0031 "Instance has a public IP": the ops VM is the only machine in the
-# public subnet by design (public/private split, rubric 5.3). Its firewall allows
-# ingress only on tcp/22 from Google IAP (35.235.240.0/20); nothing listens on the
-# internet. GKE nodes and PostgreSQL have no public IPs. Review: 2027-01-31.
-AVD-GCP-0031
+# AVD-AWS-0104 "unrestricted egress": egress to 0.0.0.0/0 is limited to tcp/80
+# and tcp/443 (apt, k3s, container registries, AWS APIs have no fixed IPs).
+# Everything else is allowed only inside the VPC (10.185.0.0/16).
+AVD-AWS-0104
+
+# AVD-AWS-0132 "no customer managed KMS key": both buckets use SSE-S3 (AES-256)
+# and block all public access. A CMK costs $1/month per key and Learner Lab
+# credits are limited; SSE-S3 is enough for this threat model.
+AVD-AWS-0132

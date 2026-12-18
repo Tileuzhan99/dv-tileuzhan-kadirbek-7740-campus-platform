@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# k3s agent bootstrap (cloud-init user data). Private subnet, no public IP.
+set -euo pipefail
+exec > >(tee /var/log/${prefix}-bootstrap.log | logger -t bootstrap) 2>&1
+
+# wait until the NAT instance (server) lets us reach the internet
+for _ in $(seq 60); do curl -fsS -o /dev/null https://get.k3s.io && break; sleep 10; done
+
+TOKEN="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
+PRIVATE_IP="$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)"
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" K3S_TOKEN="${k3s_token}" \
+  K3S_URL="https://${server_ip}:6443" sh -s - agent \
+  --node-name ${prefix}-agent \
+  --node-label ${prefix}/tier=private \
+  --node-ip "$PRIVATE_IP"
+echo "agent bootstrap done"

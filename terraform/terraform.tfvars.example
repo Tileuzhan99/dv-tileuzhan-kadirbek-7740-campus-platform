@@ -1,4 +1,3 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-project_id = "dv-tileuzhan-kadirbek-7740"
-# Your public IP for kubectl access (curl ifconfig.me), plus 0.0.0.0/0 only if CD runs on GitHub-hosted runners
-master_authorized_cidrs = ["0.0.0.0/0"]
+# Your public IP: curl ifconfig.me
+admin_cidr = "203.0.113.7/32"

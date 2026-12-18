@@ -1,50 +1,42 @@
-output "cluster_name" {
-  value = google_container_cluster.gke.name
+output "public_ip" {
+  description = "Elastic IP of the k3s server: the app is at http://<this>/"
+  value       = aws_eip.server.public_ip
 }
 
-output "get_credentials" {
-  description = "Run this to point kubectl at the cluster"
-  value       = "gcloud container clusters get-credentials ${google_container_cluster.gke.name} --zone ${var.zone} --project ${var.project_id}"
+output "app_url" {
+  value = "http://${aws_eip.server.public_ip}/"
+}
+
+output "kubeconfig_command" {
+  description = "Copy the kubeconfig from the server (SSH only from admin_cidr)"
+  value       = "ssh -i labsuser.pem ubuntu@${aws_eip.server.public_ip} sudo cat /etc/rancher/k3s/k3s.yaml | sed 's/127.0.0.1/${aws_eip.server.public_ip}/' > kubeconfig.yaml"
+}
+
+output "agent_private_ip" {
+  description = "The agent has no public IP"
+  value       = aws_instance.agent.private_ip
 }
 
 output "registry" {
-  description = "Docker registry for the images"
-  value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
+  value = aws_ecr_repository.app.repository_url
 }
 
 output "backup_bucket" {
-  value = "gs://${google_storage_bucket.backups.name}"
+  value = "s3://${aws_s3_bucket.backups.bucket}"
 }
 
 output "uploads_bucket" {
-  value = google_storage_bucket.uploads.name
+  value = aws_s3_bucket.uploads.bucket
 }
 
-output "secret_ids" {
-  value = [for s in google_secret_manager_secret.secrets : s.secret_id]
-}
-
-output "github_wif_provider" {
-  description = "GitHub repo variable GCP_WIF_PROVIDER"
-  value       = google_iam_workload_identity_pool_provider.github.name
-}
-
-output "github_deployer_sa" {
-  description = "GitHub repo variable GCP_DEPLOYER_SA"
-  value       = google_service_account.deployer.email
-}
-
-output "ops_vm_ssh" {
-  description = "SSH through IAP (no open port 22 to the internet)"
-  value       = "gcloud compute ssh ${google_compute_instance.ops.name} --zone ${var.zone} --tunnel-through-iap"
+output "ssm_parameters" {
+  value = [for p in aws_ssm_parameter.secrets : p.name]
 }
 
 output "subnets" {
   value = {
-    private  = google_compute_subnetwork.private.ip_cidr_range
-    public   = google_compute_subnetwork.public.ip_cidr_range
-    pods     = local.pods_cidr
-    services = local.services_cidr
-    master   = local.master_cidr
+    vpc     = aws_vpc.main.cidr_block
+    public  = aws_subnet.public.cidr_block
+    private = aws_subnet.private.cidr_block
   }
 }

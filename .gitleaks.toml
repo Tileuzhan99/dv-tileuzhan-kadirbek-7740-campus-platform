@@ -3,9 +3,9 @@
 useDefault = true
 
 [[allowlists]]
-description = "Manifests and Helm values reference Secret Manager secret NAMES (dv-tileuzhan-kadirbek-7740-*), not values"
+description = "Manifests and Helm values reference secret NAMES (SSM parameters / Kubernetes Secrets), not values"
 regexTarget = "line"
 regexes = [
-  '''remoteRef: \{ key: dv-tileuzhan-kadirbek-7740-[a-z0-9-]+ \}''',
+  '''remoteRef: \{ key: /?dv-tileuzhan-kadirbek-7740[/-][a-z0-9-]+ \}''',
   '''existingSecret: dv-tileuzhan-kadirbek-7740-[a-z0-9-]+''',
 ]
