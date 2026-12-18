@@ -22,13 +22,6 @@ resource "google_service_account_iam_member" "workload_identity" {
   member             = "${local.wi_member}[${local.ns}/${each.value}]"
 }
 
-# External Secrets in the monitoring namespace (Grafana admin + app_ro password)
-resource "google_service_account_iam_member" "eso_monitoring" {
-  service_account_id = google_service_account.workload["secrets"].name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "${local.wi_member}[monitoring/${var.prefix}-secrets]"
-}
-
 # app: read/write attachments in the uploads bucket only
 resource "google_storage_bucket_iam_member" "app_uploads" {
   bucket = google_storage_bucket.uploads.name

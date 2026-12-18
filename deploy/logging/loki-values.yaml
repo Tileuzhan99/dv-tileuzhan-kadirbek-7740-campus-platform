@@ -22,7 +22,7 @@ loki:
     delete_request_store: filesystem
 singleBinary:
   replicas: 1
-  persistence: { enabled: true, size: 10Gi, storageClass: standard-rwo }
+  persistence: { enabled: true, size: 10Gi }   # k3s local-path
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 768Mi }
