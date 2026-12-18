@@ -11,7 +11,11 @@ set -euo pipefail
 [[ $# -eq 0 ]] || { sed -n '2,9p' "$0"; exit 2; }
 P="dv-tileuzhan-kadirbek-7740"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-for bin in helm kubectl; do command -v "$bin" >/dev/null || { echo "$bin not found" >&2; exit 2; }; done
+command -v kubectl >/dev/null || { echo "kubectl not found" >&2; exit 2; }
+if ! command -v helm >/dev/null; then   # pinned Helm, installed once on the k3s server
+  curl -fsSL https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz | tar xz -C /tmp linux-amd64/helm
+  sudo install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+fi
 
 ESO_VERSION="${ESO_VERSION:-2.15.0}"
 KPS_VERSION="${KPS_VERSION:-96.8.1}"
