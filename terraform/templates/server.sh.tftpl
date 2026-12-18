@@ -8,15 +8,25 @@ cat > /etc/sysctl.d/90-nat.conf <<'SYSCTL'
 net.ipv4.ip_forward = 1
 SYSCTL
 sysctl --system
-IFACE="$(ip route show default | awk '{print $5; exit}')"
+# systemd ExecStart is not a shell ("||" would be passed to iptables), so the
+# rule lives in a small script. Traffic leaving the VPC is masqueraded.
+cat > /usr/local/sbin/${prefix}-nat.sh <<'NAT'
+#!/bin/sh
+set -eu
+iface="$(ip route show default | awk '{print $5; exit}')"
+rule="POSTROUTING -s ${vpc_cidr} ! -d ${vpc_cidr} -o $iface -j MASQUERADE"
+iptables -t nat -C $rule 2>/dev/null || iptables -t nat -A $rule
+NAT
+chmod 0755 /usr/local/sbin/${prefix}-nat.sh
 cat > /etc/systemd/system/${prefix}-nat.service <<UNIT
 [Unit]
-Description=NAT for ${vpc_cidr} through $IFACE
+Description=NAT for the private subnet (${vpc_cidr})
+Wants=network-online.target
 After=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/iptables -t nat -C POSTROUTING -s ${vpc_cidr} -o $IFACE -j MASQUERADE || /usr/sbin/iptables -t nat -A POSTROUTING -s ${vpc_cidr} -o $IFACE -j MASQUERADE
+ExecStart=/usr/local/sbin/${prefix}-nat.sh
 [Install]
 WantedBy=multi-user.target
 UNIT
