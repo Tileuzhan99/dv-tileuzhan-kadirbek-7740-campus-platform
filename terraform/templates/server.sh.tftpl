@@ -25,7 +25,7 @@ systemctl enable --now ${prefix}-nat.service
 
 # --- tools ---
 apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl jq unzip postgresql-client
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl jq unzip skopeo postgresql-client
 if ! command -v aws >/dev/null; then
   curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
   unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install
@@ -41,6 +41,10 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" K3S_TOKEN="$
   --tls-san "${public_ip}" \
   --write-kubeconfig-mode 0600 \
   --secrets-encryption
+
+# kubeconfig for the ubuntu user (CI runner + admin), not world-readable
+install -d -o ubuntu -g ubuntu -m 0700 /home/ubuntu/.kube
+install -o ubuntu -g ubuntu -m 0600 /etc/rancher/k3s/k3s.yaml /home/ubuntu/.kube/config
 
 # --- health check every 5 minutes (systemd timer, results in journald) ---
 install -d -m 0755 /opt/ops
