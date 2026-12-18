@@ -29,6 +29,8 @@ spec:
         prometheus.io/port: "9187"
     spec:
       automountServiceAccountToken: false
+      nodeSelector:   # the agent in the private subnet (no public IP)
+        dv-tileuzhan-kadirbek-7740/tier: private
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
@@ -102,6 +104,5 @@ spec:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
-        storageClassName: standard-rwo
         resources:
           requests: { storage: 10Gi }

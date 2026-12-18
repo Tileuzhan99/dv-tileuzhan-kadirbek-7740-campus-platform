@@ -12,6 +12,7 @@ spec:
       labels: { app: dv-tileuzhan-kadirbek-7740-migrate }
     spec:
       restartPolicy: OnFailure
+      imagePullSecrets: [{ name: dv-tileuzhan-kadirbek-7740-ecr }]
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
