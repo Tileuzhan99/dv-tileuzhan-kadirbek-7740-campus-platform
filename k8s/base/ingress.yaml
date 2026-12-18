@@ -1,4 +1,4 @@
-# Traefik (installed by Helm, Service type LoadBalancer) is the only thing
+# Traefik (built into k3s, ServiceLB on the nodes) is the only thing
 # reachable from the internet, on 80/443.
 apiVersion: networking.k8s.io/v1
 kind: Ingress

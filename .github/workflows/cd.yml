@@ -1,0 +1,82 @@
+# CD: GitHub-hosted runner builds the image, the self-hosted runner on the k3s
+# server pushes it to ECR and deploys. The runner uses the EC2 instance role
+# (Learner Lab can't create an OIDC role): no AWS keys in GitHub.
+#
+#   push to main      -> image tag = git SHA     -> environment "dev"
+#   push tag v*.*.*   -> image tag = the version -> environment "production" (needs approval)
+#   workflow_dispatch -> redeploy an existing tag (rollback), no build
+name: cd
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+    paths-ignore: ["docs/**", "**.md", "report/**"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Existing image tag to deploy (git SHA or vX.Y.Z), e.g. for a rollback"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  PREFIX: dv-tileuzhan-kadirbek-7740
+  AWS_DEFAULT_REGION: us-east-1
+  IMAGE_TAG: ${{ inputs.image_tag || (github.ref_type == 'tag' && github.ref_name) || github.sha }}
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t "volunteer-shifts:${IMAGE_TAG}" --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+      - name: Scan image (same gate as CI)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.65.0 \
+            image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "volunteer-shifts:${IMAGE_TAG}"
+      - name: Save image
+        run: docker save "volunteer-shifts:${IMAGE_TAG}" -o image.tar
+      - uses: actions/upload-artifact@v4
+        with: { name: image, path: image.tar, retention-days: 1 }
+
+  deploy:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: [self-hosted, linux, k3s]
+    environment: ${{ github.ref_type == 'tag' && 'production' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'workflow_dispatch'
+        with: { name: image }
+      - name: Push to ECR (instance role, no keys)
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          REPO="${ACCOUNT}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${PREFIX}/volunteer-shifts"
+          aws ecr get-login-password | skopeo login --username AWS --password-stdin "${REPO%%/*}"
+          skopeo copy "docker-archive:image.tar" "docker://${REPO}:${IMAGE_TAG}"
+      - name: Deploy
+        run: |
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          aws ecr describe-images --repository-name "${PREFIX}/volunteer-shifts" --image-ids imageTag="${IMAGE_TAG}" >/dev/null
+          ops/refresh-ecr-secret.sh
+          kubectl -n "${PREFIX}" delete job "${PREFIX}-migrate" --ignore-not-found
+          ops/render.sh "${ACCOUNT}" "${IMAGE_TAG}" "${GITHUB_SHA}" | kubectl apply -f -
+          kubectl -n "${PREFIX}" wait job/"${PREFIX}-migrate" --for=condition=complete --timeout=180s
+          kubectl -n "${PREFIX}" rollout status deploy/"${PREFIX}-app" --timeout=300s
+      - name: Smoke test
+        run: ops/healthcheck.sh "http://127.0.0.1"
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          kubectl -n "${PREFIX}" rollout undo deploy/"${PREFIX}-app"
+          kubectl -n "${PREFIX}" rollout status deploy/"${PREFIX}-app" --timeout=300s
