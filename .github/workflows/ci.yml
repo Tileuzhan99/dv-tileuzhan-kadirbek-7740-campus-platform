@@ -43,7 +43,8 @@ jobs:
       - name: gitleaks (whole history)
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 \
-            git /repo --redact --verbose --exit-code 1
+            git /repo --redact --verbose --exit-code 1 --log-opts="HEAD"
+          # HEAD = the PR merged into main: the whole history that would land on main
 
   pip-audit:
     runs-on: ubuntu-latest

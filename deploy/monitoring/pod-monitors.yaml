@@ -1,0 +1,27 @@
+# Prometheus scrapes every app replica and the PostgreSQL exporter.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-app
+  namespace: monitoring
+  labels: { release: kube-prometheus-stack }
+spec:
+  namespaceSelector: { matchNames: ["dv-tileuzhan-kadirbek-7740"] }
+  selector: { matchLabels: { app: dv-tileuzhan-kadirbek-7740-app } }
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: dv-tileuzhan-kadirbek-7740-postgres
+  namespace: monitoring
+  labels: { release: kube-prometheus-stack }
+spec:
+  namespaceSelector: { matchNames: ["dv-tileuzhan-kadirbek-7740"] }
+  selector: { matchLabels: { app: dv-tileuzhan-kadirbek-7740-postgres } }
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s

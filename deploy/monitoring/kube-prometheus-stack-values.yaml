@@ -1,0 +1,58 @@
+# helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring -f this file
+fullnameOverride: dv-tileuzhan-kadirbek-7740-kps
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 8GB
+    # pick up PodMonitors/PrometheusRules with the release label from any namespace
+    podMonitorSelector: { matchLabels: { release: kube-prometheus-stack } }
+    ruleSelector: { matchLabels: { release: kube-prometheus-stack } }
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources: { requests: { storage: 10Gi } }
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+grafana:
+  fullnameOverride: dv-tileuzhan-kadirbek-7740-grafana
+  admin:
+    existingSecret: dv-tileuzhan-kadirbek-7740-grafana        # synced from SSM Parameter Store by External Secrets
+    userKey: admin-user
+    passwordKey: admin-password
+  envValueFrom:
+    APP_RO_PASSWORD:                    # Grafana reads the DB as the read-only role
+      secretKeyRef: { name: dv-tileuzhan-kadirbek-7740-grafana, key: app-ro-password }
+  sidecar:
+    dashboards: { enabled: true, label: grafana_dashboard, searchNamespace: monitoring }
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://dv-tileuzhan-kadirbek-7740-loki.monitoring:3100
+      jsonData:
+        derivedFields:
+          - name: request_id
+            matcherRegex: '"request_id": ?"(\w+)"'
+            url: '{namespace="dv-tileuzhan-kadirbek-7740"} |= "$${__value.raw}"'
+            datasourceUid: loki
+    - name: PostgreSQL (app_ro)
+      type: grafana-postgresql-datasource
+      uid: postgres
+      url: dv-tileuzhan-kadirbek-7740-postgres.dv-tileuzhan-kadirbek-7740:5432
+      user: app_ro
+      jsonData: { database: shifts, sslmode: disable, postgresVersion: 1800 }
+      secureJsonData: { password: "$__env{APP_RO_PASSWORD}" }
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
