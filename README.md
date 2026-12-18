@@ -2,6 +2,98 @@
 
 > Volunteer shifts: a small service where organisers publish volunteer shifts (title, location, start time, volunteers needed) and attach files. Built on the course `campus-app` template; the grade is about the platform around it.
 
+Student: Tileuzhan Kadirbek · Track: **AWS (AWS Academy Learner Lab, us-east-1)** · Prefix: `dv-tileuzhan-kadirbek-7740`
+
+## Architecture
+
+```mermaid
+flowchart TB
+  user([Users]) -->|80 / 443| traefik
+  subgraph vpc["VPC 10.185.0.0/16"]
+    subgraph pub["public subnet 10.185.1.0/24"]
+      server["k3s server (EC2 + Elastic IP)<br/>Traefik ingress · app pods<br/>Prometheus · Grafana · Loki · Alloy<br/>GitHub runner · NAT for the private subnet"]
+      traefik[[Traefik]]
+    end
+    subgraph priv["private subnet 10.185.2.0/24 (no public IPs)"]
+      agent["k3s agent (EC2)<br/>app pods · PostgreSQL 18 StatefulSet + PVC"]
+    end
+  end
+  traefik --- server
+  server <-->|cluster traffic, VPC only| agent
+  server -.->|instance role, IMDSv2| aws[(ECR · S3 · SSM Parameter Store)]
+  agent -.->|S3 gateway endpoint / NAT| aws
+  gh[GitHub Actions] -->|CI on every PR| gh
+  gh -->|CD job| server
+```
+
+* Public: only Traefik on 80/443. SSH (22) and the Kubernetes API (6443) are open to the admin IP only.
+* Private: PostgreSQL runs on the agent node, has no public IP and is a ClusterIP service behind a NetworkPolicy.
+* No AWS keys anywhere: nodes, pods (External Secrets, backups) and the CD runner use the Learner Lab instance role (`LabInstanceProfile`) through IMDSv2.
+
+## My variant
+
+| Field | Value | Where |
+|---|---|---|
+| theme | Volunteer shifts | `app/`, `APP_NAME` |
+| resource_prefix | dv-tileuzhan-kadirbek-7740 | every Terraform / Kubernetes name |
+| vpc_cidr | 10.185.0.0/16 | `terraform/network.tf` |
+| db_engine | postgresql (self-hosted) | `k8s/base/postgres.yaml` |
+| clickhouse_required | no | — |
+| cluster | managed-k8s-if-credits → k3s on 2 EC2 | `terraform/compute.tf`, [ADR 0001](docs/adr/0001-k3s-instead-of-managed-kubernetes.md) |
+| logging_stack | loki-alloy | `deploy/logging/` |
+| password_min_length / symbol | 15 / no | `passwordcheck` in PostgreSQL, `PASSWORD_MIN_LENGTH`, CI job `password-policy` |
+| hpa_cpu_target | 60 % | `k8s/base/hpa.yaml` |
+| alerts | 5xx > 1 %, p95 > 400 ms | `deploy/monitoring/alert-rules.yaml` |
+| backup | `44 2 * * *` UTC, 7 days | `k8s/base/backup-cronjob.yaml`, S3 lifecycle in `terraform/registry-storage.tf` |
+
+## Runbook
+
+```bash
+# 0. Learner Lab: Start Lab, put the AWS CLI block into ~/.aws/credentials
+# 1. infrastructure (~5 min) + k3s bootstraps itself from user data (~4 min)
+cd terraform && echo 'admin_cidr = "<your ip>/32"' > terraform.tfvars
+terraform init && terraform apply
+# 2. on the server (ssh -i labsuser.pem ubuntu@<public_ip>), inside a clone of this repo
+ops/set-secrets.sh init          # generate secrets straight into SSM
+ops/install-platform.sh          # External Secrets, Prometheus/Grafana, Loki, Alloy
+ops/install-runner.sh <token>    # GitHub self-hosted runner (Settings → Actions → Runners)
+# 3. deploy: push to main (or re-run the cd workflow) → http://<public_ip>/
+```
+
+| Task | Command |
+|---|---|
+| health check | `ops/healthcheck.sh http://<public_ip>` (also a systemd timer every 5 min on the server) |
+| backup now | `kubectl -n dv-tileuzhan-kadirbek-7740 create job --from=cronjob/dv-tileuzhan-kadirbek-7740-backup manual-1` |
+| restore | `ops/restore.sh latest` |
+| rotate a secret | `ops/set-secrets.sh rotate db-app-rw-password` → External Secrets syncs it within 1 min |
+| roll back | Actions → cd → Run workflow → `image_tag=<previous tag>` (or `kubectl rollout undo deploy/dv-tileuzhan-kadirbek-7740-app`) |
+| tear down | `terraform destroy` |
+
+## CI/CD and security gates
+
+* `ci.yml` on every PR (all required by branch protection): ruff + pytest + shellcheck, **gitleaks** (full history), **pip-audit**, **Trivy config** (Terraform + Kubernetes), **Trivy image** (HIGH/CRITICAL), **password policy** (min 15) and **db-roles** (real PostgreSQL 18: least privilege and `passwordcheck`).
+* `cd.yml`: push to `main` → image tag = git SHA → `dev`; tag `vX.Y.Z` → `production` (needs approval); manual run with `image_tag` = rollback. Images in ECR are immutable.
+* Accepted findings with reasons: [`.trivyignore`](.trivyignore), [`.gitleaks.toml`](.gitleaks.toml).
+
+## Decisions
+
+* [0001 k3s on two EC2 instead of managed Kubernetes](docs/adr/0001-k3s-instead-of-managed-kubernetes.md)
+* [0002 the k3s server is the NAT for the private subnet](docs/adr/0002-nat-instance.md)
+* [0003 secrets in SSM Parameter Store, delivered by External Secrets](docs/adr/0003-secrets-ssm-external-secrets.md)
+* [0004 nightly pg_dump to S3 with a 7-day lifecycle](docs/adr/0004-backups-pg-dump-s3.md)
+
+## Cost (us-east-1, on-demand)
+
+| Item | $/hour | $/month if 24/7 |
+|---|---|---|
+| 2 × t3.medium | 0.0832 | 60.7 |
+| public IPv4 (Elastic IP) | 0.005 | 3.7 |
+| 2 × 30 GB gp3 | — | 4.8 |
+| S3, ECR, SSM standard parameters | ~0 | < 1 |
+| **Total** | **~0.09** | **~70** |
+
+Learner Lab stops the instances when the session ends, so the real cost is the hours the lab is running (about $0.35 for a 4-hour session). Everything is removed with `terraform destroy` (buckets and the ECR repository have `force_destroy`).
+
 <!-- template README below -->
 
 ## Template: campus-app
