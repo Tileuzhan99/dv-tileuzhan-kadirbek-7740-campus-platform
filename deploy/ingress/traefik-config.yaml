@@ -1,0 +1,23 @@
+# k3s installs Traefik from its own Helm chart; this HelmChartConfig changes its values.
+# Drain drill (2026-12-18): with one Traefik replica, draining the node it ran on
+# dropped 34 of 180 requests (~17 s) while Traefik restarted on the other node.
+# Two replicas on different nodes + a PDB keep the ingress up during a drain.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    deployment:
+      replicas: 2
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik

@@ -30,6 +30,9 @@ helm repo update >/dev/null
 helm upgrade --install external-secrets external-secrets/external-secrets \
   -n external-secrets --create-namespace --version "$ESO_VERSION" --wait
 
+# k3s Traefik: 2 replicas on different nodes (see deploy/ingress/traefik-config.yaml)
+kubectl apply -f "${ROOT}/deploy/ingress/traefik-config.yaml"
+
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
 # Grafana needs its admin Secret before it can start: sync it from SSM first
 kubectl apply -f "${ROOT}/deploy/monitoring/grafana-secrets.yaml"
